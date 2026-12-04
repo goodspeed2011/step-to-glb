@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.DS_Store
+# packaged skill, built from skills/step-to-glb (see README)
+*.skill
