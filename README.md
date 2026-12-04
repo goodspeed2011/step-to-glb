@@ -1,6 +1,6 @@
 # step-to-glb
 
-[中文说明](README.zh-CN.md)
+[中文说明](README.zh-CN.md) · [한국어](README.ko.md)
 
 An agent skill that converts STEP / STP CAD files into glb and keeps every part's name and the
 assembly hierarchy, so the model can be scripted by part name in Unity, Unreal, Blender, three.js

@@ -1,6 +1,6 @@
 # step-to-glb
 
-[English](README.md)
+[English](README.md) · [한국어](README.ko.md)
 
 一个给 AI 编程助手用的 skill：把 STEP / STP 格式的 CAD 文件转成 glb，保留每个零件的名字和装配层级。这样在 Unity、Unreal、Blender、three.js 或数字孪生项目里，可以按零件名找到零件、写脚本。转完会自动体检并汇报结果。
 
