@@ -2,6 +2,8 @@
 
 [中文说明](README.zh-CN.md) · [한국어](README.ko.md)
 
+![An assembly drawing of the sample part: numbered balloons point at five parts, a parts list gives the names kept in the glb, and the STEP line that holds the name of the rod is highlighted](docs/step-to-glb.png)
+
 An agent skill that converts STEP / STP CAD files into glb and keeps every part's name and the
 assembly hierarchy, so the model can be scripted by part name in Unity, Unreal, Blender, three.js
 or a digital twin. It then health-checks the result and reports it.

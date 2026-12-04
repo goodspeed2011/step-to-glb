@@ -2,6 +2,8 @@
 
 [English](README.md) · [한국어](README.ko.md)
 
+![样件的装配图：编号气泡指向五种零件，零件表列出 glb 里保留下来的零件名，STEP 源文件里写着 rod 这个名字的那一行被标了出来](docs/step-to-glb.png)
+
 一个给 AI 编程助手用的 skill：把 STEP / STP 格式的 CAD 文件转成 glb，保留每个零件的名字和装配层级。这样在 Unity、Unreal、Blender、three.js 或数字孪生项目里，可以按零件名找到零件、写脚本。转完会自动体检并汇报结果。
 
 对助手说一句「把这个 stp 转成 glb」，它会：
