@@ -104,7 +104,7 @@ It should give 28 named nodes, 18 meshes and 7,300 triangles.
 python3 -m unittest discover -s tests -v
 ```
 
-The tests need no FreeCAD.
+The tests need no FreeCAD and run on Windows, macOS and Linux in CI.
 
 To build a `.skill` package (a zip of the skill folder):
 

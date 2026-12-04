@@ -88,7 +88,7 @@ Copy-Item -Recurse step-to-glb\skills\step-to-glb "$env:USERPROFILE\.claude\skil
 python3 -m unittest discover -s tests -v
 ```
 
-测试不需要 FreeCAD。
+测试不需要 FreeCAD，CI 会在 Windows、macOS、Linux 上各跑一遍。
 
 打包成 `.skill` 文件（就是 skill 文件夹的 zip）：
 

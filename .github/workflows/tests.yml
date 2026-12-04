@@ -1,0 +1,35 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - name: Unit tests (no FreeCAD needed)
+        run: python -m unittest discover -s tests -v
+      # The runners have no FreeCAD, so a working launcher ends in "NOT READY" with exit code 3.
+      - name: Launcher smoke test (macOS / Linux)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          code=0
+          sh skills/step-to-glb/scripts/step2glb.sh doctor || code=$?
+          test "$code" -eq 3
+      - name: Launcher smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call skills\step-to-glb\scripts\step2glb.cmd doctor
+          if not "%ERRORLEVEL%"=="3" exit /b 1
+          exit /b 0
