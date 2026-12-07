@@ -10,7 +10,7 @@
 
 1. 读 STEP 文件头：标准版本（AP203 / AP214 / AP242）、有没有颜色、单位、零件数；
 2. 用 [FreeCAD](https://www.freecad.org/) 无界面转换；STEP 带颜色时改用 [Mayo](https://github.com/fougue/mayo)；
-3. 检查 glb：有名字的节点数、网格数、三角形数、文件大小、实际尺寸；
+3. 检查 glb：有名字的节点数、网格数、三角形数、文件大小、实际尺寸，以及每个 CAD 面是否都进了 glb；
 4. 用两个有名字的零件判断哪个轴朝上，把躺倒的模型扶正；
 5. 在 glb 旁边写一份零件名树；需要时对比两版 CAD 的零件名。
 
@@ -82,7 +82,7 @@ Copy-Item -Recurse step-to-glb\skills\step-to-glb "$env:USERPROFILE\.claude\skil
 
 - 保留颜色要靠 Mayo，而 Mayo 没有 macOS 版。
 - `compare` 最好拿同一类文件来比（两个 `.tree.txt`，或两个 `.glb`）。树文件数的是 CAD 面数，glb 数的是生成了网格的面数，混着比可能把没变的零件报成有变化。
-- FreeCAD 无法生成网格的 CAD 面不会进入 glb，也没有警告。在一个约 105,000 个面的装配体上，这样的面有 59 个。
+- 有些 CAD 面 FreeCAD 生成不了网格，glTF 写出时会把它们漏掉。`convert` 会对出问题的零件换参数重新网格化，再列出仍然缺的面（零件、曲面类型、面积），并报 `HEALTH: PROBLEMS`。在一个约 105,000 个面的装配体上，重试救回了 58 个里的 30 个，剩下 28 个仍然缺失，最大的一个 123 mm²。用 Mayo 转出的 glb 不做这项检查。
 
 ## 开发
 

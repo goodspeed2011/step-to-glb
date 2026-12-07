@@ -1,6 +1,6 @@
 ---
 name: step-to-glb
-description: Convert STEP/STP CAD files (single parts or whole assemblies) into glb/glTF that keeps every part's name and the assembly hierarchy, headless with FreeCAD (or Mayo when the STEP carries colours), then health-check the result - names, node/mesh/triangle counts, file size, real-world size, which axis is up - and report it. Use this whenever someone wants a STEP/STP file or a CAD zip turned into a model for Unity, Unreal, Blender, three.js or a digital twin; asks whether a STEP has colours (AP203 vs AP214/AP242); wants a CAD-derived glb smaller, lighter or smoother; needs to know what changed between two CAD revisions; finds a converted model lying on its back; or hits FreeCAD headless trouble such as an almost empty glb or "skipped node ... without triangulation". Also for requests like "stp 转 glb", "CAD 转 glb", "STEP 파일을 glb로 변환".
+description: Convert STEP/STP CAD files (single parts or whole assemblies) into glb/glTF that keeps every part's name and the assembly hierarchy, headless with FreeCAD (or Mayo when the STEP carries colours), then health-check the result - names, node/mesh/triangle counts, file size, real-world size, which axis is up - and report it. Use this whenever someone wants a STEP/STP file or a CAD zip turned into a model for Unity, Unreal, Blender, three.js or a digital twin; asks whether a STEP has colours (AP203 vs AP214/AP242); wants a CAD-derived glb smaller, lighter or smoother; needs to know what changed between two CAD revisions; finds a converted model lying on its back or with holes / missing faces; or hits FreeCAD headless trouble such as an almost empty glb or "skipped node ... without triangulation". Also for requests like "stp 转 glb", "CAD 转 glb", "STEP 파일을 glb로 변환".
 ---
 
 # STEP → glb
@@ -130,6 +130,8 @@ s2g inspect "<model.glb>" --tree 2 --expect "NAME,NAME" --locate "NAME,NAME"
 - `HEALTH: OK` and no `skipped` warning. About 0.1 MB for a big assembly means the parts were not
   triangulated (see Pitfalls).
 - `named` equals `nodes`: the names survived.
+- `faces: all <n> CAD faces have triangles in the glb` (FreeCAD engine only). If some are missing,
+  see "Missing faces" before reporting.
 - `extent` matches the real object in metres (glTF is always metres). 1000x off means a unit
   problem in the STEP.
 - `materials 0` is normal for a STEP without colours.
@@ -177,11 +179,45 @@ Short, in the user's language:
 -> <glb path>: <size> MB, <nodes> nodes (all named), <meshes> placed parts, <triangles> triangles
    engine <FreeCAD|Mayo>, density <...>, <time> s; name tree: <path>
    up: +Y | was <axis>, oriented | <axis>, rotate <...> in <engine>
+   faces: all in the glb | <n> missing in <parts> (largest <area> mm2), <what it means>
    expected parts: found / missing ...
    changes since <previous version>: <from compare, if asked>
    problems: none | ...
    next: <what to do in the engine, or what to ask the CAD author>
 ```
+
+## Missing faces
+
+FreeCAD's mesher sometimes makes no triangles for a face, and the glTF writer then leaves that face
+out of the glb without a message: a hole in the model, while everything else looks fine. `convert`
+(FreeCAD engine) deals with it in two steps:
+
+- After meshing, every part with empty faces is meshed again with up to five other settings
+  (coarser or finer angle and chord), keeping the result with the fewest empty faces. Only those
+  parts change; `convert` lists them under `re-meshed`, with the settings used.
+- Then it compares the CAD face count with the sub-meshes in the glb (one per face) and prints
+  `faces`: all present, or how many are missing, per part with surface type and area. Missing faces
+  with zero area (degenerate CAD faces) lose nothing visible and are not a problem; any other
+  missing face makes `HEALTH: PROBLEMS`.
+
+Measured on a 1,595-part assembly (104,928 faces): at 0.3 mm / 0.3 rad, 58 faces in 26 parts got no
+triangles, mostly cone faces (chamfers, countersinks, screw heads). Re-meshing those parts recovered
+30. The other 28 got no triangles with any setting, after `Shape.fix`, or meshed as a face on its
+own: FreeCAD cannot mesh them. A finer mesh for the whole model made it worse (72 empty faces at
+0.05 mm / 0.1 rad).
+
+When `faces` still reports missing faces:
+
+1. Don't re-convert finer or coarser for the whole model; the retry has already tried what helps.
+2. Size them against the part: a few mm2 on a screw head is a pinhole; tens of mm2 on a housing,
+   panel or anything seen up close will show.
+3. Tell the user how many, in which parts, and the largest area, and that the rest of the model is
+   complete. Then, by what they need:
+   - small faces or unimportant parts (fasteners, hidden internals): accept, and say so;
+   - faces that matter: ask the CAD author to repair those features or export the parts again,
+     then convert again. Name the parts and the surface types (usually cones).
+   - Mayo is another converter, but it meshes with the same OpenCASCADE library; whether it meshes
+     these faces is untested, and it does not report missing faces.
 
 ## Mesh density
 
@@ -255,6 +291,7 @@ or scenes should not rely on, and list the real changes per assembly in the repo
 | Symptom | Cause | Fix |
 |---|---|---|
 | glb ~0.1 MB, nothing visible, log full of `skipped node ... without triangulation` | Headless FreeCAD has no 3D view, so nothing gets triangulated and the glTF writer skips every part | `freecad_job.py` meshes each part and writes the shape back; seeing this means the script was changed |
+| Small holes in the model, `faces: <n> of <m> CAD faces have no triangles` | FreeCAD's mesher made no triangles for those faces, and the glTF writer drops such faces silently | `convert` re-meshes those parts and reports what is still missing; see "Missing faces" |
 | FreeCADCmd tries to open your arguments as files, odd errors | FreeCADCmd treats every command-line argument as a document to open | Pass parameters as environment variables (the driver does); never add CLI args to `freecad_job.py` |
 | `python3` on Windows opens the Microsoft Store or says "Python was not found" | A Store placeholder, not a real Python | Use the launcher; it skips the placeholder |
 | Colours missing with an AP214/AP242 STEP | FreeCAD headless | Mayo |

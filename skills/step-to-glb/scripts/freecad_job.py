@@ -90,9 +90,34 @@ def overall_bbox_mm(roots):
     return None if lo is None else list(lo) + list(hi)
 
 
-def tessellate(doc, linear, angular):
+# Other (linear, angular) settings, as multiples of the requested ones, for a part in which some
+# faces got no triangles. On a 1,600-part assembly 58 of 105k faces stayed empty at 0.3/0.3; meshing
+# just those parts again with these recovered 30 of them (a coarser angle did most of it). A finer
+# mesh for the whole model made it worse: 72 empty faces at 0.05/0.1.
+RETRY = ((1.0, 5.0 / 3), (5.0 / 3, 1.0), (1.0, 2.0 / 3), (1.0 / 3, 1.0), (10.0 / 3, 5.0 / 3))
+
+
+def mesh_shape(shape, linear, angular):
     import MeshPart
+    MeshPart.meshFromShape(Shape=shape, LinearDeflection=linear, AngularDeflection=angular, Relative=False)
+
+
+def empty_faces(shape):
+    """Faces with no triangles: the glTF writer leaves them out of the glb without a message."""
+    return [f for f in shape.Faces if f.countTriangles() == 0]
+
+
+def clean_copy(shape):
+    """The geometry without its triangulation (Shape.copy(copyGeom, copyMesh) in FreeCAD 1.x)."""
+    try:
+        return shape.copy(True, False)
+    except TypeError:
+        return shape.copy()
+
+
+def tessellate(doc, linear, angular):
     meshed = faces = 0
+    unmeshed, remeshed = [], []
     for obj in doc.Objects:
         if not obj.isDerivedFrom("Part::Feature"):
             continue
@@ -103,12 +128,28 @@ def tessellate(doc, linear, angular):
         # glTF writer would skip every part (an almost empty glb). Mesh with both
         # limits - Shape.tessellate() only takes the linear one and then the angular
         # default makes small round features very dense - and write the shape back.
-        MeshPart.meshFromShape(Shape=shape, LinearDeflection=linear,
-                               AngularDeflection=angular, Relative=False)
+        mesh_shape(shape, linear, angular)
+        empty = empty_faces(shape)
+        if empty:
+            first, used = len(empty), None
+            for ml, ma in RETRY:
+                trial = clean_copy(shape)
+                mesh_shape(trial, linear * ml, angular * ma)
+                trial_empty = empty_faces(trial)
+                if len(trial_empty) < len(empty):
+                    shape, empty, used = trial, trial_empty, (linear * ml, angular * ma)
+                if not empty:
+                    break
+            if used:
+                remeshed.append({"part": obj.Label, "linear_mm": round(used[0], 4), "angular_rad": round(used[1], 4),
+                                 "recovered": first - len(empty)})
+        if empty:
+            unmeshed.append({"part": obj.Label, "faces": [
+                {"area_mm2": round(abs(f.Area), 4), "type": f.Surface.__class__.__name__} for f in empty]})
         obj.Shape = shape
         meshed += 1
         faces += len(shape.Faces)
-    return meshed, faces
+    return meshed, faces, unmeshed, remeshed
 
 
 def main():
@@ -146,10 +187,15 @@ def main():
 
         if mode == "convert":
             t0 = time.time()
-            stats["meshed"], stats["faces"] = tessellate(doc, linear, angular)
+            stats["meshed"], stats["faces"], stats["unmeshed"], stats["remeshed"] = tessellate(doc, linear, angular)
             stats["t_mesh"] = round(time.time() - t0, 1)
             log("meshed %d shapes (%d faces) at %.3f mm / %.3f rad in %.1fs"
                 % (stats["meshed"], stats["faces"], linear, angular, stats["t_mesh"]))
+            if stats["remeshed"]:
+                log("re-meshed %d part(s) with other settings because some faces got no triangles"
+                    % len(stats["remeshed"]))
+            if stats["unmeshed"]:
+                log("%d face(s) still have no triangles" % sum(len(p["faces"]) for p in stats["unmeshed"]))
             t0 = time.time()
             Import.export(roots, out)
             stats["t_export"] = round(time.time() - t0, 1)

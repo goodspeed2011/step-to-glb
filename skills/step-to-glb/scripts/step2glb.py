@@ -41,6 +41,7 @@ DEFAULT_LINEAR_MM = 0.3
 DEFAULT_ANGULAR_RAD = 0.3
 MAYO_QUALITY = ("VeryCoarse", "Coarse", "Normal", "Precise", "VeryPrecise")
 STEP_EXT = (".stp", ".step")
+MIN_FACE_MM2 = 0.01  # a missing face below this area is degenerate: nothing visible is lost
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -545,6 +546,7 @@ def convert(args):
                   "(FreeCAD headless drops colours). Mayo: %s" % install_hint("mayo"))
         print("engine: %s (%s)" % (engine, "STEP has colours" if coloured else "no colours in the STEP"))
 
+    cad = None  # the FreeCAD job's face counts; Mayo does not report them
     if engine == "mayo":
         run_mayo(args.mayo, step, out, args.mayo_quality)
         fix_mayo_materials(out)
@@ -560,6 +562,16 @@ def convert(args):
             stats.get("t_import", 0), stats.get("t_mesh", 0), stats.get("t_export", 0), stats.get("t_total", 0)))
         suggest_linear(stats, args.linear)
         density = "linear %g mm, angular %g rad (FreeCAD)" % (args.linear, args.angular)
+        remeshed = stats.get("remeshed", [])
+        if remeshed:
+            density += "; %d part(s) re-meshed, see above" % len(remeshed)
+            print("re-meshed %d part(s) with other settings, recovering %d face(s) that got no triangles:"
+                  % (len(remeshed), sum(r["recovered"] for r in remeshed)))
+            for r in remeshed[:12]:
+                print("  %s: %g mm / %g rad, recovered %d" % (r["part"], r["linear_mm"], r["angular_rad"], r["recovered"]))
+            if len(remeshed) > 12:
+                print("  ... %d more parts" % (len(remeshed) - 12))
+        cad = stats
         skipped = stats["skipped_nodes"]
         if not os.path.exists(out):
             sys.exit("No glb was written.")
@@ -568,7 +580,7 @@ def convert(args):
     if args.up:
         orient_glb(out, args.up)
     print()
-    inspect_glb(out, args.expect, args.locate, skipped=skipped, density=density)
+    inspect_glb(out, args.expect, args.locate, skipped=skipped, density=density, cad=cad)
 
 
 # ------------------------------------------------------------------- inspect
@@ -679,7 +691,39 @@ def analyse(g):
     }
 
 
-def inspect_glb(path, expect=None, locate=None, skipped=0, density=None, tree_depth=None):
+def face_check(cad, primitives):
+    """Print how many CAD faces reached the glb; return a problem text or None.
+    The glb has one primitive per CAD face that got triangles, so the two counts must match."""
+    total = cad.get("faces") or 0
+    if not total:
+        return None
+    missing = total - primitives
+    if missing <= 0:
+        print("  faces       : all %s CAD faces have triangles in the glb" % num(total))
+        return None
+    parts = cad.get("unmeshed", [])
+    listed = [f for p in parts for f in p["faces"]]
+    print("  faces       : %s of %s CAD faces have no triangles, so they are missing from the glb"
+          % (num(missing), num(total)))
+    for p in sorted(parts, key=lambda p: -max(f["area_mm2"] for f in p["faces"]))[:12]:
+        faces = sorted(p["faces"], key=lambda f: -f["area_mm2"])
+        print("    %s: %d (%s%s)" % (p["part"], len(faces),
+              ", ".join("%s %.3g mm2" % (f["type"], f["area_mm2"]) for f in faces[:4]),
+              ", ..." if len(faces) > 4 else ""))
+    if len(parts) > 12:
+        print("    ... %d more parts" % (len(parts) - 12))
+    real = [f for f in listed if f["area_mm2"] >= MIN_FACE_MM2]
+    if missing > len(listed):
+        print("    %d of them were not reported by the FreeCAD job" % (missing - len(listed)))
+    elif not real:
+        print("    all of them have zero area (degenerate CAD faces): nothing visible is missing")
+        return None
+    largest = max([f["area_mm2"] for f in real] or [0])
+    return "%d CAD faces are missing from the glb%s - FreeCAD could not mesh them (see 'faces' above)" % (
+        missing, ", the largest %.3g mm2" % largest if real else "")
+
+
+def inspect_glb(path, expect=None, locate=None, skipped=0, density=None, tree_depth=None, cad=None):
     g, json_bytes = read_gltf(path)
     a = analyse(g)
     size = os.path.getsize(path)
@@ -705,7 +749,8 @@ def inspect_glb(path, expect=None, locate=None, skipped=0, density=None, tree_de
         print("  extent      : X %.3f  Y %.3f  Z %.3f m  (glTF axes; min %s)" % (
             ext[0], ext[1], ext[2], ", ".join("%.3f" % v for v in box[:3])))
 
-    problems = []
+    face_problem = face_check(cad, a["primitives"]) if cad else None
+    problems = [face_problem] if face_problem else []
     if skipped:
         problems.append("%d parts skipped by the glTF writer (not triangulated)" % skipped)
     if a["meshes"] == 0 or a["triangles"] == 0:

@@ -54,6 +54,32 @@ def fake_program(folder, name, lines_out, exit_code):
     return path
 
 
+def fake_freecad_job(folder, stats):
+    """A stand-in for FreeCADCmd that 'converts' by copying the glb in $FAKE_GLB to $S2G_OUT and
+    writing `stats` where the driver expects the job's JSON summary."""
+    stats_src = os.path.join(folder, "fake_stats.json")
+    with open(stats_src, "w") as f:
+        json.dump(stats, f)
+    if os.name == "nt":
+        path = os.path.join(folder, "freecadcmd.cmd")
+        body = ('@echo off\r\ncopy /y "%FAKE_GLB%" "%S2G_OUT%" >nul\r\n'
+                'copy /y "{0}" "%S2G_STATS%" >nul\r\nexit /b 0\r\n').format(stats_src)
+    else:
+        path = os.path.join(folder, "freecadcmd")
+        body = '#!/bin/sh\ncp "$FAKE_GLB" "$S2G_OUT"\ncp "{0}" "$S2G_STATS"\n'.format(stats_src)
+    with open(path, "w", newline="") as f:
+        f.write(body)
+    os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+    return path
+
+
+def job_stats(faces, unmeshed=(), remeshed=()):
+    return {"mode": "convert", "freecad": "1.1.4", "linear_mm": 0.3, "angular_rad": 0.3, "t_import": 0.1,
+            "objects": 2, "roots": ["root"], "part_features": 1, "bbox_mm": [0, 0, 0, 1000, 2000, 0],
+            "meshed": 1, "faces": faces, "t_mesh": 0.1, "t_export": 0.1,
+            "unmeshed": list(unmeshed), "remeshed": list(remeshed)}
+
+
 def write_glb(path, gltf, binary=b""):
     js = json.dumps(gltf).encode("utf-8")
     js += b" " * (-len(js) % 4)
@@ -192,6 +218,58 @@ class GlbTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("+ cover", out)
         self.assertNotIn("- screw", out)
+
+
+class FaceCheckTests(unittest.TestCase):
+    """convert compares the CAD faces FreeCAD meshed with the sub-meshes that reached the glb.
+    The fixture glb has one part ('plate') with one sub-mesh."""
+
+    def convert(self, stats):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "src.glb")
+            triangle_glb(src)
+            step = os.path.join(tmp, "part.stp")
+            with open(step, "w") as f:
+                f.write(STEP.replace("AUTOMOTIVE_DESIGN", "CONFIG_CONTROL_DESIGN"))  # no colours: FreeCAD engine
+            fc = fake_freecad_job(tmp, stats)
+            return run("--freecad", fc, "convert", step, "--out", os.path.join(tmp, "out.glb"), "--no-tree",
+                       env={"FAKE_GLB": src})
+
+    def test_all_faces_present(self):
+        code, out = self.convert(job_stats(faces=1))
+        self.assertEqual(code, 0, out)
+        self.assertIn("faces       : all 1 CAD faces have triangles in the glb", out)
+        self.assertIn("HEALTH: OK", out)
+
+    def test_missing_faces_are_a_problem_and_are_listed(self):
+        stats = job_stats(faces=3, unmeshed=[{"part": "motor", "faces": [
+            {"area_mm2": 34.1, "type": "Cone"}, {"area_mm2": 0.4, "type": "Plane"}]}])
+        code, out = self.convert(stats)
+        self.assertEqual(code, 0, out)
+        self.assertIn("faces       : 2 of 3 CAD faces have no triangles, so they are missing from the glb", out)
+        self.assertIn("motor: 2 (Cone 34.1 mm2, Plane 0.4 mm2)", out)
+        self.assertIn("HEALTH: PROBLEMS", out)
+        self.assertIn("2 CAD faces are missing from the glb, the largest 34.1 mm2", out)
+
+    def test_only_zero_area_faces_missing_is_not_a_problem(self):
+        stats = job_stats(faces=2, unmeshed=[{"part": "toolhead", "faces": [{"area_mm2": 0.0, "type": "Plane"}]}])
+        code, out = self.convert(stats)
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 of 2 CAD faces have no triangles", out)
+        self.assertIn("all of them have zero area", out)
+        self.assertIn("HEALTH: OK", out)
+
+    def test_missing_faces_the_job_did_not_list_are_a_problem(self):
+        code, out = self.convert(job_stats(faces=2))
+        self.assertIn("1 of 2 CAD faces have no triangles", out)
+        self.assertIn("HEALTH: PROBLEMS", out)
+
+    def test_remeshed_parts_are_reported(self):
+        stats = job_stats(faces=1, remeshed=[{"part": "plate", "linear_mm": 0.3, "angular_rad": 0.5, "recovered": 3}])
+        code, out = self.convert(stats)
+        self.assertEqual(code, 0, out)
+        self.assertIn("re-meshed 1 part(s) with other settings, recovering 3 face(s)", out)
+        self.assertIn("plate: 0.3 mm / 0.5 rad, recovered 3", out)
 
 
 if __name__ == "__main__":

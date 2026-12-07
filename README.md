@@ -13,7 +13,8 @@ Tell your coding agent "convert this .stp to glb" and it will:
 1. read the STEP header: schema (AP203 / AP214 / AP242), whether it has colours, units, part count;
 2. convert headless with [FreeCAD](https://www.freecad.org/), or with
    [Mayo](https://github.com/fougue/mayo) when the STEP has colours;
-3. check the glb: named nodes, meshes, triangles, file size, real-world size;
+3. check the glb: named nodes, meshes, triangles, file size, real-world size, and that every CAD
+   face made it in;
 4. work out which axis is up from two named parts, and stand a lying model upright;
 5. write a part-name tree beside the glb, and compare the names of two CAD revisions on request.
 
@@ -97,8 +98,10 @@ It should give 28 named nodes, 18 meshes and 7,300 triangles.
 - Colours need Mayo, which has no macOS build.
 - `compare` works best on two files of the same kind (two `.tree.txt` or two `.glb`). A tree counts
   CAD faces and a glb counts meshed faces, so mixing them can report parts as changed that are not.
-- CAD faces that FreeCAD cannot mesh are left out of the glb without a warning. On one 105,000-face
-  assembly that was 59 faces.
+- FreeCAD cannot mesh some CAD faces, and the glTF writer leaves them out. `convert` meshes the
+  affected parts again with other settings, then lists the faces still missing (part, surface type,
+  area) and reports `HEALTH: PROBLEMS`. On a 105,000-face assembly the retry recovered 30 of 58;
+  28 stayed missing, up to 123 mm2 each. Mayo output is not checked.
 
 ## Development
 
